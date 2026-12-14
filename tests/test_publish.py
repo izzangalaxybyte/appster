@@ -110,3 +110,39 @@ def test_other_errors_are_not_retried():
     s3.put_object = denied
     with pytest.raises(ClientError):
         publish.commit_entry(s3, "b", "p", entry("p", 1), no_check, sleep=lambda s: None)
+
+
+def fake_build_tools(sdk, version, *names):
+    folder = sdk / "build-tools" / version
+    folder.mkdir(parents=True)
+    for name in names:
+        (folder / name).write_text("")
+
+
+def test_build_tool_finds_windows_tools_in_newest_build_tools(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANDROID_HOME", str(tmp_path))
+    fake_build_tools(tmp_path, "34.0.0", "aapt.exe", "apksigner.bat")
+    fake_build_tools(tmp_path, "35.0.0", "aapt.exe", "apksigner.bat")
+    assert publish.build_tool("aapt") == str(tmp_path / "build-tools" / "35.0.0" / "aapt.exe")
+    assert publish.build_tool("apksigner") == str(tmp_path / "build-tools" / "35.0.0" / "apksigner.bat")
+
+
+def test_android_sdk_defaults_to_android_studio_location_on_windows(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANDROID_HOME", raising=False)
+    monkeypatch.setattr(publish.sys, "platform", "win32")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert publish.android_sdk() == tmp_path / "Android" / "Sdk"
+
+
+def test_java_env_uses_android_studio_jdk_on_windows(tmp_path, monkeypatch):
+    monkeypatch.delenv("JAVA_HOME", raising=False)
+    monkeypatch.setattr(publish.sys, "platform", "win32")
+    monkeypatch.setenv("ProgramFiles", str(tmp_path))
+    jbr = tmp_path / "Android" / "Android Studio" / "jbr"
+    jbr.mkdir(parents=True)
+    assert publish.java_env()["JAVA_HOME"] == str(jbr)
+
+
+def test_java_env_keeps_an_existing_java_home(monkeypatch):
+    monkeypatch.setenv("JAVA_HOME", "/my/jdk")
+    assert publish.java_env()["JAVA_HOME"] == "/my/jdk"

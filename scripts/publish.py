@@ -43,12 +43,25 @@ def load_env():
                 os.environ.setdefault(key.strip(), value.strip())
 
 
+def android_sdk():
+    """ANDROID_HOME, else where Android Studio installs the SDK on this OS."""
+    if os.environ.get("ANDROID_HOME"):
+        return Path(os.environ["ANDROID_HOME"])
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA", "~/AppData/Local")).expanduser() / "Android" / "Sdk"
+    if sys.platform == "darwin":
+        return Path("~/Library/Android/sdk").expanduser()
+    return Path("~/Android/Sdk").expanduser()
+
+
 def build_tool(name):
     """Path to `name` from the newest Android SDK build-tools."""
-    sdk = os.environ.get("ANDROID_HOME") or os.path.expanduser("~/Library/Android/sdk")
-    tools = sorted((Path(sdk) / "build-tools").glob("*/" + name))
-    if tools:
-        return str(tools[-1])
+    sdk = android_sdk()
+    # On Windows the same tools are aapt.exe and apksigner.bat.
+    for suffix in ("", ".exe", ".bat"):
+        tools = sorted((sdk / "build-tools").glob("*/" + name + suffix))
+        if tools:
+            return str(tools[-1])
     found = shutil.which(name)
     if found:
         return found
@@ -61,9 +74,15 @@ def java_env():
     (macOS always has a /usr/bin/java stub, even without a JDK, so `which java` proves nothing.)
     """
     env = dict(os.environ)
-    bundled = "/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-    if "JAVA_HOME" not in env and Path(bundled).exists():
-        env["JAVA_HOME"] = bundled
+    if "JAVA_HOME" in env:
+        return env
+    if sys.platform == "win32":
+        program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+        bundled = Path(program_files) / "Android" / "Android Studio" / "jbr"
+    else:
+        bundled = Path("/Applications/Android Studio.app/Contents/jbr/Contents/Home")
+    if bundled.exists():
+        env["JAVA_HOME"] = str(bundled)
     return env
 
 
